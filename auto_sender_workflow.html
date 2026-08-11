@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auto Sender — 自动化邮件工作流</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#080c14;--bg2:#0f1626;--bg3:#162032;
+  --ink:#e8ecf2;--muted:#708098;--line:#1a2840;
+  --accent:#38bdf8;--accent2:#818cf8;--accent-glow:rgba(56,189,248,0.18);
+  --green:#34d399;--amber:#fbbf24;--orange:#fb923c;
+  --sans:'Inter','Noto Sans SC',system-ui,sans-serif;
+  --mono:'JetBrains Mono','Noto Sans SC',monospace;
+  --maxw:1200px;
+}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);line-height:1.7;font-size:16px;overflow-x:hidden}
+::selection{background:var(--accent);color:var(--bg)}
+
+/* NAV */
+nav{position:fixed;top:0;left:0;right:0;z-index:100;background:rgba(8,12,20,0.88);backdrop-filter:blur(20px);border-bottom:1px solid var(--line);padding:0 2rem}
+.nav-inner{max-width:var(--maxw);margin:0 auto;display:flex;align-items:center;justify-content:space-between;height:56px}
+.nav-logo{font-family:var(--mono);font-size:1rem;font-weight:500;color:var(--accent);text-decoration:none;letter-spacing:0.02em}
+.nav-logo span{color:var(--muted);font-weight:400}
+.nav-links{display:flex;gap:1.8rem;list-style:none}
+.nav-links a{color:var(--muted);text-decoration:none;font-size:0.82rem;font-weight:500;transition:color 0.3s}
+.nav-links a:hover{color:var(--ink)}
+
+/* HERO */
+.hero{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:8rem 2rem 6rem;position:relative;overflow:hidden}
+.hero-bg{position:absolute;inset:0;background:radial-gradient(ellipse 80% 60% at 50% 30%,rgba(56,189,248,0.06) 0%,transparent 70%),radial-gradient(ellipse 60% 50% at 80% 70%,rgba(129,140,248,0.05) 0%,transparent 60%);pointer-events:none}
+.hero-grid{position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:60px 60px;opacity:0.3;pointer-events:none}
+.hero-content{position:relative;z-index:2;max-width:900px;text-align:center}
+.hero-badge{display:inline-block;padding:0.3rem 1rem;background:var(--accent-glow);border:1px solid rgba(56,189,248,0.25);border-radius:100px;font-size:0.78rem;color:var(--accent);margin-bottom:2rem;font-family:var(--mono);letter-spacing:0.08em;animation:fadeUp 0.6s 0.1s both}
+.hero-name{font-size:clamp(2.8rem,7vw,5rem);font-weight:700;line-height:1.08;margin-bottom:1rem;letter-spacing:-0.02em;animation:fadeUp 0.6s 0.2s both}
+.hero-name span{background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.hero-desc{font-size:1.1rem;color:var(--muted);max-width:580px;margin:0 auto 3rem;line-height:1.8;animation:fadeUp 0.6s 0.3s both}
+.hero-pipeline{display:flex;align-items:center;justify-content:center;gap:0;animation:fadeUp 0.6s 0.4s both;flex-wrap:wrap}
+.pipe-node{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:1.2rem 1.8rem;text-align:center;min-width:160px;transition:all 0.3s}
+.pipe-node:hover{border-color:var(--accent);box-shadow:0 0 24px var(--accent-glow);transform:translateY(-2px)}
+.pipe-node .label{font-size:0.7rem;color:var(--accent);font-family:var(--mono);letter-spacing:0.1em;margin-bottom:0.4rem;text-transform:uppercase}
+.pipe-node .title{font-size:1.05rem;font-weight:600;margin-bottom:0.3rem}
+.pipe-node .sub{font-size:0.78rem;color:var(--muted);line-height:1.5}
+.pipe-arrow{display:flex;align-items:center;padding:0 0.8rem;color:var(--accent);font-size:1.3rem;opacity:0.5}
+@media(max-width:768px){.pipe-arrow{transform:rotate(90deg);padding:0.5rem 0}}
+
+/* SECTIONS */
+section{padding:5rem 2rem}
+.section-inner{max-width:var(--maxw);margin:0 auto}
+.section-label{font-size:0.7rem;color:var(--accent);font-family:var(--mono);letter-spacing:0.15em;text-transform:uppercase;margin-bottom:0.6rem}
+.section-title{font-size:clamp(1.6rem,3.5vw,2.2rem);font-weight:700;margin-bottom:0.6rem;letter-spacing:-0.01em}
+.section-sub{color:var(--muted);font-size:0.95rem;margin-bottom:3rem;max-width:640px}
+.section-divider{height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent);max-width:var(--maxw);margin:0 auto}
+
+/* PHASE FLOW */
+.phase-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2rem;margin-bottom:3rem}
+@media(max-width:768px){.phase-row{grid-template-columns:1fr}}
+.phase-card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:2rem;position:relative;overflow:hidden;transition:all 0.3s}
+.phase-card:hover{border-color:var(--accent);box-shadow:0 0 20px var(--accent-glow)}
+.phase-card .phase-num{font-family:var(--mono);font-size:0.7rem;color:var(--accent);letter-spacing:0.12em;margin-bottom:0.8rem}
+.phase-card .phase-name{font-size:1.25rem;font-weight:700;margin-bottom:1rem}
+.phase-card .phase-steps{list-style:none}
+.phase-card .phase-steps li{position:relative;padding-left:1.2rem;margin-bottom:0.6rem;font-size:0.88rem;color:var(--muted);line-height:1.6}
+.phase-card .phase-steps li::before{content:'';position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:0.5}
+.phase-card.accent-green{border-top:2px solid var(--green)}
+.phase-card.accent-green .phase-num{color:var(--green)}
+.phase-card.accent-green .phase-steps li::before{background:var(--green)}
+.phase-card.accent-amber{border-top:2px solid var(--amber)}
+.phase-card.accent-amber .phase-num{color:var(--amber)}
+.phase-card.accent-amber .phase-steps li::before{background:var(--amber)}
+.phase-card.accent-orange{border-top:2px solid var(--orange)}
+.phase-card.accent-orange .phase-num{color:var(--orange)}
+.phase-card.accent-orange .phase-steps li::before{background:var(--orange)}
+
+/* FLOW ARROW BETWEEN PHASES */
+.flow-connector{display:flex;align-items:center;justify-content:center;padding:1rem 0}
+.flow-arrow{display:flex;align-items:center;gap:0.5rem;color:var(--accent);opacity:0.4;font-family:var(--mono);font-size:0.75rem}
+.flow-arrow .line{width:80px;height:1px;background:var(--accent)}
+.flow-arrow .arrowhead{width:0;height:0;border-left:6px solid var(--accent);border-top:4px solid transparent;border-bottom:4px solid transparent}
+
+/* SCENARIOS */
+.scenario-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}
+.scenario-item{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:1.5rem;transition:all 0.3s}
+.scenario-item:hover{border-color:var(--accent);box-shadow:0 0 16px var(--accent-glow)}
+.scenario-item .s-name{font-size:0.95rem;font-weight:600;margin-bottom:0.4rem;display:flex;align-items:center;gap:0.5rem}
+.scenario-item .s-name .icon{font-size:1.1rem}
+.scenario-item .s-trigger{font-size:0.8rem;color:var(--accent);font-family:var(--mono);margin-bottom:0.5rem;word-break:break-all}
+.scenario-item .s-flow{font-size:0.82rem;color:var(--muted);line-height:1.6}
+
+/* LIFECYCLE */
+.lifecycle-table{width:100%;border-collapse:collapse;font-size:0.9rem}
+.lifecycle-table th{text-align:left;padding:1rem 1.2rem;border-bottom:1px solid var(--line);color:var(--muted);font-weight:500;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.05em}
+.lifecycle-table td{padding:1rem 1.2rem;border-bottom:1px solid var(--line);color:var(--muted)}
+.lifecycle-table tr:last-child td{border-bottom:none}
+.lifecycle-table .action-create{color:var(--green);font-weight:600}
+.lifecycle-table .action-reuse{color:var(--amber);font-weight:600}
+.lifecycle-table td:first-child{color:var(--ink);font-weight:500}
+
+/* BATCH FLOW */
+.batch-flow{display:flex;flex-direction:column;gap:0;max-width:700px;margin:0 auto}
+.batch-step{display:grid;grid-template-columns:48px 1fr;gap:1.5rem;padding:1.5rem 0;border-bottom:1px solid var(--line);position:relative}
+.batch-step:last-child{border-bottom:none}
+.batch-step .step-num{width:48px;height:48px;border-radius:50%;background:var(--bg2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-weight:600;font-size:0.9rem;color:var(--accent);flex-shrink:0}
+.batch-step .step-content h4{font-size:1rem;font-weight:600;margin-bottom:0.3rem}
+.batch-step .step-content p{font-size:0.85rem;color:var(--muted);line-height:1.7}
+.batch-loop{position:absolute;left:23px;top:48px;bottom:0;width:2px;background:var(--line)}
+.batch-loop::after{content:'↻';position:absolute;bottom:-10px;left:-8px;font-size:1rem;color:var(--accent)}
+
+/* DIR STRUCTURE */
+.dir-tree{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:2rem;font-family:var(--mono);font-size:0.85rem;line-height:2;overflow-x:auto}
+.dir-tree .dir{color:var(--accent)}
+.dir-tree .file{color:var(--muted)}
+.dir-tree .comment{color:#4a5568;margin-left:1rem}
+.dir-tree .indent{margin-left:1.5rem}
+
+/* CODE */
+.code-block{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:1.5rem;font-family:var(--mono);font-size:0.8rem;line-height:1.8;overflow-x:auto;color:var(--muted)}
+.code-block .key{color:var(--accent2)}
+.code-block .val{color:var(--green)}
+.code-block .str{color:var(--amber)}
+
+/* FOOTER */
+footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;padding:2rem;color:var(--muted);font-size:0.8rem}
+
+/* ANIMATIONS */
+@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+.reveal{opacity:0;transform:translateY(24px);transition:opacity 0.7s ease,transform 0.7s ease}
+.reveal.visible{opacity:1;transform:translateY(0)}
+
+/* RESPONSIVE */
+@media(max-width:768px){
+  .nav-links{display:none}
+  .hero{padding:6rem 1.5rem 4rem}
+  .hero-pipeline{flex-direction:column;gap:0.5rem}
+  .pipe-arrow{transform:rotate(90deg)}
+  section{padding:3rem 1.5rem}
+  .phase-row{grid-template-columns:1fr}
+  .scenario-grid{grid-template-columns:1fr}
+  .batch-step{grid-template-columns:36px 1fr;gap:1rem}
+  .batch-step .step-num{width:36px;height:36px;font-size:0.8rem}
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a href="#" class="nav-logo">auto_sender<span> · 工作流</span></a>
+    <ul class="nav-links">
+      <li><a href="#architecture">架构</a></li>
+      <li><a href="#scenarios">场景</a></li>
+      <li><a href="#lifecycle">生命周期</a></li>
+      <li><a href="#batch">批量发送</a></li>
+      <li><a href="#structure">目录结构</a></li>
+    </ul>
+  </div>
+</nav>
+
+<!-- HERO -->
+<header class="hero">
+  <div class="hero-bg"></div>
+  <div class="hero-grid"></div>
+  <div class="hero-content">
+    <div class="hero-badge">SKILL · WORKFLOW</div>
+    <h1 class="hero-name">Auto <span>Sender</span></h1>
+    <p class="hero-desc">
+      自动化邮件工作流系统——从材料收集、内容生成到邮件投递，
+      三阶段流水线架构，支持单发与批量差异化发送，每次执行自动记录日志。
+    </p>
+    <div class="hero-pipeline">
+      <div class="pipe-node">
+        <div class="label">Phase 1</div>
+        <div class="title">首次执行</div>
+        <div class="sub">创建目录 · 配置 SMTP</div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-node">
+        <div class="label">Phase 2</div>
+        <div class="title">每次任务</div>
+        <div class="sub">创建文件夹 · 准备内容</div>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-node">
+        <div class="label">Phase 3</div>
+        <div class="title">邮件发送</div>
+        <div class="sub">更新配置 · 发送 · 记录日志</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="section-divider"></div>
+
+<!-- ARCHITECTURE -->
+<section id="architecture">
+  <div class="section-inner reveal">
+    <div class="section-label">三阶段架构</div>
+    <h2 class="section-title">一次配置，重复执行</h2>
+    <p class="section-sub">SMTP 配置仅需首次输入，后续任务只需关注内容准备和邮件发送</p>
+
+    <div class="phase-row">
+      <div class="phase-card accent-green">
+        <div class="phase-num">PHASE 1 · 仅一次</div>
+        <div class="phase-name">首次执行</div>
+        <ul class="phase-steps">
+          <li>生成 auto_sender/ 目录结构</li>
+          <li>创建 configs.json 模板</li>
+          <li>创建 send_papers.py 核心脚本</li>
+          <li>创建空 log.txt 日志文件</li>
+          <li>收集 SMTP 四要素：服务器 / 端口 / 邮箱 / 授权码</li>
+          <li>写入 smtp 配置段（此后永不修改）</li>
+        </ul>
+      </div>
+      <div class="phase-card accent-amber">
+        <div class="phase-num">PHASE 2 · 每次任务</div>
+        <div class="phase-name">每次任务</div>
+        <ul class="phase-steps">
+          <li>判断：新任务创建文件夹 / 延续任务复用文件夹</li>
+          <li>复制用户上传文件到任务文件夹</li>
+          <li>网络搜索或本地准备内容</li>
+          <li>生成交付物（报告、列表、压缩包等）</li>
+          <li>更新 configs.json 的 task 和 attachments</li>
+        </ul>
+      </div>
+      <div class="phase-card accent-orange">
+        <div class="phase-num">PHASE 3 · 每次发送</div>
+        <div class="phase-name">邮件发送</div>
+        <ul class="phase-steps">
+          <li>读取 configs.json 配置</li>
+          <li>解析附件路径（绝对路径直接用 / 相对路径以任务文件夹为基准）</li>
+          <li>通过 SMTP SSL 发送邮件</li>
+          <li>写入 log.txt 日志（每条一行）</li>
+          <li>批量模式下逐条循环：更新 config → 发送 → 下一条</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- SCENARIOS -->
+<section id="scenarios">
+  <div class="section-inner reveal">
+    <div class="section-label">应用场景</div>
+    <h2 class="section-title">七个典型场景</h2>
+    <p class="section-sub">从调研报告到批量投递，覆盖常见邮件自动化需求</p>
+    <div class="scenario-grid">
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128269;</span>行业调研</div>
+        <div class="s-trigger">"查找光学行业的发展现状，整理报告发送到我的邮箱"</div>
+        <div class="s-flow">网络搜索 → 生成总结 PDF → 发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128221;</span>工作日报</div>
+        <div class="s-trigger">"帮我写一个工作日报，发到 user@example.com"</div>
+        <div class="s-flow">汇总当日工作 → 生成 PDF → 发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128214;</span>文献打包</div>
+        <div class="s-trigger">"搜索 2026 年 OE 上关于涡旋光的论文，打包发送"</div>
+        <div class="s-flow">搜索论文 → 下载 / 整理 → 打包 → 发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128188;</span>岗位应聘</div>
+        <div class="s-trigger">"阅读这个招聘链接，整理简历发送应聘"</div>
+        <div class="s-flow">解析 JD → 匹配简历 → 撰写邮件 → 发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128229;</span>批量投递（相同内容）</div>
+        <div class="s-trigger">"把这份简历依次发给这些邮箱"</div>
+        <div class="s-flow">遍历列表 → 逐个更新 config → 逐个发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#9997;</span>批量投递（差异化内容）</div>
+        <div class="s-trigger">"把简历发给这些导师，每个人的称呼和正文要不同"</div>
+        <div class="s-flow">遍历列表 → 定制内容 → 更新 config → 逐个发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128193;</span>文件分发</div>
+        <div class="s-trigger">"把这份材料发给这个邮箱列表"</div>
+        <div class="s-flow">确认附件 → 批量发送</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- LIFECYCLE -->
+<section id="lifecycle">
+  <div class="section-inner reveal">
+    <div class="section-label">任务生命周期</div>
+    <h2 class="section-title">何时创建新文件夹？</h2>
+    <p class="section-sub">同一个任务内的多次操作复用同一文件夹，只有不相关的新任务才创建新文件夹</p>
+    <div style="overflow-x:auto">
+    <table class="lifecycle-table">
+      <thead>
+        <tr><th>场景</th><th>示例</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>全新任务</td>
+          <td style="font-family:var(--mono);font-size:0.82rem">"搜索涡旋光论文"</td>
+          <td class="action-create">创建新文件夹 YYYYMMDDHHMM</td>
+        </tr>
+        <tr>
+          <td>同一任务的后续操作</td>
+          <td style="font-family:var(--mono);font-size:0.82rem">"把刚才的论文打包发送"</td>
+          <td class="action-reuse">复用现有文件夹</td>
+        </tr>
+        <tr>
+          <td>同一材料换收件人</td>
+          <td style="font-family:var(--mono);font-size:0.82rem">"把刚才的邮件也发给 xxx@qq.com"</td>
+          <td class="action-reuse">复用现有文件夹</td>
+        </tr>
+        <tr>
+          <td>不相关的新任务</td>
+          <td style="font-family:var(--mono);font-size:0.82rem">"整理招聘信息"（上一任务是论文搜索）</td>
+          <td class="action-create">创建新文件夹 YYYYMMDDHHMM</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="margin-top:1.5rem;font-size:0.85rem;color:var(--muted)">
+      判断依据：用户请求中是否引用了当前任务的材料或结果（"刚才的"、"这个"、"把这些"）
+    </p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- BATCH -->
+<section id="batch">
+  <div class="section-inner reveal">
+    <div class="section-label">批量发送</div>
+    <h2 class="section-title">AI 编排，无需固定脚本</h2>
+    <p class="section-sub">AI 在对话中解析用户上传的任意格式列表，逐条准备内容、更新配置、执行发送</p>
+
+    <div class="batch-flow">
+      <div class="batch-step">
+        <div class="step-num">1</div>
+        <div class="step-content">
+          <h4>用户上传列表</h4>
+          <p>任意格式：TXT / CSV / Excel / Markdown 表格 / 纯文本粘贴。AI 动态解析，提取邮箱及关联信息。</p>
+        </div>
+      </div>
+      <div style="position:relative">
+        <div class="batch-loop"></div>
+        <div class="batch-step">
+          <div class="step-num">2</div>
+          <div class="step-content">
+            <h4>逐条准备内容</h4>
+            <p>AI 根据用户自然语言指令，为每条记录生成主题、正文和附件。可差异化也可统一模板。</p>
+          </div>
+        </div>
+        <div class="batch-step">
+          <div class="step-num">3</div>
+          <div class="step-content">
+            <h4>更新 configs.json</h4>
+            <p>修改 task.subject、task.body、task.receiver_email、attachments 字段。</p>
+          </div>
+        </div>
+        <div class="batch-step">
+          <div class="step-num">4</div>
+          <div class="step-content">
+            <h4>执行 send_papers.py</h4>
+            <p>读取配置 → 解析附件路径 → SMTP 发送 → 自动写入 log.txt 一条日志。</p>
+          </div>
+        </div>
+        <div class="batch-step">
+          <div class="step-num">5</div>
+          <div class="step-content">
+            <h4>失败跳过，继续下一条</h4>
+            <p>发送失败时记录错误原因，不中断整批。完成后报告成功 / 失败数量。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:2.5rem">
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.8rem">内容定制示例：</p>
+      <div class="scenario-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+        <div class="scenario-item">
+          <div class="s-name">统一模板</div>
+          <div class="s-trigger">"用同一个模板，把称呼换掉就行"</div>
+          <div class="s-flow">相同主题 / 正文，仅替换收件人姓名</div>
+        </div>
+        <div class="scenario-item">
+          <div class="s-name">差异化内容</div>
+          <div class="s-trigger">"每个导师的主题要体现研究方向，正文要不同"</div>
+          <div class="s-flow">根据列表中的研究方向列构建独立主题和正文</div>
+        </div>
+        <div class="scenario-item">
+          <div class="s-name">附件切换</div>
+          <div class="s-trigger">"前 5 个用简历 A，后 5 个用简历 B"</div>
+          <div class="s-flow">按序号或类别切换 attachments 字段</div>
+        </div>
+        <div class="scenario-item">
+          <div class="s-name">条件附件</div>
+          <div class="s-trigger">"发给公司的不要论文附件"</div>
+          <div class="s-flow">根据收件人类别决定是否附加论文</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- DIRECTORY STRUCTURE -->
+<section id="structure">
+  <div class="section-inner reveal">
+    <div class="section-label">目录结构与配置</div>
+    <h2 class="section-title">项目文件布局</h2>
+    <p class="section-sub">每个任务隔离在时间戳文件夹中，所有文件自包含，路径解析自动以任务文件夹为基准</p>
+
+    <div class="dir-tree">
+      <span class="dir">auto_sender/</span><br>
+      <span class="indent"><span class="file">configs.json</span>      <span class="comment"># SMTP + 任务配置（smtp 段仅写一次）</span></span><br>
+      <span class="indent"><span class="file">send_papers.py</span>    <span class="comment"># 核心发送脚本（唯一脚本）</span></span><br>
+      <span class="indent"><span class="file">log.txt</span>           <span class="comment"># 每条发送一行日志</span></span><br>
+      <span class="indent"><span class="dir">202608081430/</span>      <span class="comment"># 时间戳任务文件夹</span></span><br>
+      <span class="indent" style="margin-left:3rem"><span class="file">简历.pdf</span></span><br>
+      <span class="indent" style="margin-left:3rem"><span class="file">行业调研报告.pdf</span></span><br>
+      <span class="indent" style="margin-left:3rem"><span class="file">论文列表.txt</span></span><br>
+      <span class="indent"><span class="dir">helper_scripts/</span>   <span class="comment"># 临时辅助脚本（非交付物）</span></span>
+    </div>
+
+    <div style="margin-top:2.5rem">
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">附件路径解析规则：</p>
+      <div class="code-block">
+        <span class="comment"># 绝对路径 → 直接使用</span><br>
+        <span class="str">"C:\\Users\\...\\file.pdf"</span>  →  原样使用<br><br>
+        <span class="comment"># 相对路径 → 以 {base_dir}/{batch_folder} 为基准</span><br>
+        <span class="str">"report.pdf"</span>  →  <span class="val">auto_sender/202608081430/report.pdf</span>
+      </div>
+    </div>
+
+    <div style="margin-top:2.5rem">
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">日志格式（每条一行）：</p>
+      <div class="code-block">
+        [<span class="val">2026-08-08 20:40:11</span>] folder=<span class="val">202608082100</span> | <span class="key">OK</span> | topic=<span class="val">kjdb_application</span> | From <span class="val">sender@163.com</span> | to <span class="val">kjdbbjb@cast.org.cn</span> | Sent (7.0 MB, 3 attachments)
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Auto Sender · 自动化邮件工作流 · 2026
+</footer>
+
+<script>
+const observer=new IntersectionObserver(e=>{e.forEach(e=>{e.isIntersecting&&e.target.classList.add('visible')})},{threshold:0.1});
+document.querySelectorAll('.reveal').forEach(e=>observer.observe(e));
+</script>
+</body>
+</html>
