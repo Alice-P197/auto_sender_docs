@@ -1,25 +1,44 @@
 ---
 name: "auto-sender"
-description: "Automated email workflow: collect materials, generate reports, package files, send via SMTP with batch support. Invoke when user asks to search & send, batch email, daily report delivery, job applications, or any task involving email with attachments."
+description: "Automated email workflow built around one shared email home (one contact book, one long-term send log, one session per task): collect materials, generate reports, package files, send via SMTP with batch support. Invoke when user asks to search & send, batch email, daily report delivery, job applications, or any task involving email with attachments."
 ---
 
-# Auto Sender — Automated Material Collection & Email Delivery
+# Auto Sender — Shared Email Home
 
 ## Overview
 
-Auto Sender is a structured, repeatable pipeline for email tasks. Three-phase architecture: one-time SMTP setup → per-task content preparation → email delivery with logging. Supports single and batch sending with differentiated content per recipient.
+Auto Sender is a structured, repeatable pipeline for email tasks built around
+**one shared email home** — a single directory used by every agent and every
+session on the machine:
 
-## Three-Phase Architecture
+- **one contact book** — `contacts.json` (+ human-readable `contacts.md`)
+- **one long-term send log** — `log.txt` (append-only, one line per email)
+- **one session per task** — `sessions/YYYYMMDDHHMM/` (materials + `configs.json`)
+
+Do **not** create a new `auto_sender/` folder in each workspace. When you need
+to send email, open a **new session** under `<email-home>/sessions/` and reuse
+the shared contact book and the shared log.
 
 ```
-+-------------------+     +-------------------+     +-------------------+
-|   首次执行         |     |   每次任务         |     |   邮件发送         |
-| (One-time Setup)  | --> | (Per-task Exec)   | --> | (Email Delivery)  |
-+-------------------+     +-------------------+     +-------------------+
-  - Create dirs/files       - Create folder         - Update configs.json
-  - Configure SMTP          - Prepare materials     - Run send_papers.py
-                              (web search / files)  - Write log entry
-                            - Generate deliverables
+email-home/                      # 共享发信库（全机唯一一份，位置自定，如 ~/email-home/）
+├── contacts.json                # 通讯录（唯一真源）
+├── contacts.md                  # 通讯录可读版（脚本自动生成）
+├── contact_lookup.py            # 查联系人
+├── add_contact.py               # 登记 / 更新联系人并重建 contacts.md
+├── log.txt                      # 长期发信记录（append-only，每封一行）
+├── send_papers.py               # 核心发送脚本
+├── AGENTS.md (optional)         # 发信规则 / 用户资料，供 Agent 阅读
+└── sessions/
+    └── YYYYMMDDHHMM/            # 每次发信一个 session：材料 + configs.json
+```
+
+## Workflow at a Glance
+
+```
+Phase 1 (once)             Phase 2 (per task)                 Phase 3 (send)
+共享发信库已就绪      →     在 sessions/ 下新建或复用      →   查通讯录 → 读 configs.json
+                            准备材料、交付物                     → SMTP 发送 → 追加 log.txt
+                            写 session 的 configs.json           → 新收件人自动登记
 ```
 
 ## Application Scenarios
@@ -36,44 +55,129 @@ Auto Sender is a structured, repeatable pipeline for email tasks. Three-phase ar
 
 ---
 
-## Phase 1: First-Time Setup
+## Phase 1: One-Time Setup (Shared Email Home)
 
-When `auto_sender/` does not exist in the workspace:
+Run only when the shared email home does not exist yet. Create it **once**;
+every later task and every agent reuses it.
 
-### Step 1 — Create Directory Structure
+### Step 1 — Choose the Email Home
+
+Pick a fixed, permanent directory — e.g. `~/email-home/` or a shared folder
+your agents already read — and expose its path as the environment variable
+`EMAIL_HOME` (the scripts also accept explicit paths). Never keep a second
+copy per workspace.
+
+### Step 2 — Create the Directory Structure
 
 ```
-auto_sender/
-├── configs.json          # SMTP + task configuration
-├── send_papers.py        # Core email sending script
-├── log.txt               # One log line per email sent
-├── YYYYMMDDHHMM/         # Timestamped task folder
-└── helper_scripts/       # Temporary helper scripts
+email-home/
+├── contacts.json          # {"updated": "YYYY-MM-DD", "contacts": []}
+├── contacts.md            # generated from contacts.json
+├── contact_lookup.py      # lookup script   (Appendix B)
+├── add_contact.py         # add/update script (Appendix C)
+├── log.txt                # empty, append-only
+├── send_papers.py         # core sender     (Appendix A)
+└── sessions/              # one folder per send task, created on demand
 ```
 
-### Step 2 — Collect SMTP Credentials
+### Step 3 — SMTP Credentials (Environment Variables Only)
 
-Ask the user for all four items. Do NOT proceed with missing values.
+| Variable | Example | Description |
+|:---|:---|:---|
+| `SMTP_SERVER` | `smtp.example.com` | SMTP server address |
+| `SMTP_PORT` | `465` | Port (usually 465 for SSL) |
+| `SMTP_SENDER_EMAIL` | `sender@example.com` | Sender email address |
+| `SMTP_AUTH_CODE` | `<app-password>` | SMTP authorization code |
 
-| Parameter    | Example               | Description               |
-|:-------------|:----------------------|:--------------------------|
-| SMTP Server  | `smtp.163.com`        | SMTP server address       |
-| SMTP Port    | `465`                 | Port (usually 465 for SSL)|
-| Sender Email | `sender@163.com`      | Sender email address      |
-| Auth Code    | `XXXXXXXXXXXXXXXX`    | SMTP authorization code   |
+- `send_papers.py` reads these environment variables **first**; it only falls
+  back to a `smtp` block inside `configs.json` when the variables are missing.
+- **Never** write the auth code into `configs.json`, logs, session files or
+  version control. Never print it.
+- On provider change, update only the environment variables.
 
-### Step 3 — Create Core Files
+---
 
-**`configs.json` template:**
+## The Shared Contact Book
+
+1. **Look up before sending:**
+   `python contact_lookup.py <name|alias|email>` — or `--list` to print all.
+2. **Not found** → treat as a new contact. After a successful send,
+   `send_papers.py` registers the recipient automatically. To add or enrich
+   manually:
+   `python add_contact.py <email> [name] --org ORG --role ROLE --alias A --note NOTE`
+3. **Existing email** → enrich empty fields or append aliases / notes; never
+   create duplicates.
+4. `contacts.md` is regenerated from `contacts.json` on every change — always
+   edit through the scripts, never by hand.
+
+---
+
+## Phase 2: Per-Task Execution (Sessions)
+
+### Session Lifecycle — When to Create a New Session
+
+| Situation | Action |
+|:---|:---|
+| User initiates a **brand-new task** (e.g., "搜索涡旋光论文") | Create a new `sessions/YYYYMMDDHHMM/` |
+| User does **follow-up work** on the same task (e.g., "把刚才的论文打包发送") | **Reuse** the existing session |
+| User asks to **send to a different recipient** but same materials | **Reuse** the existing session |
+| User starts a **completely unrelated task** (e.g., after finishing papers, starts "整理招聘信息") | Create a new `sessions/YYYYMMDDHHMM/` |
+
+**Rule of thumb**: If the user's request references the current task's
+materials or results ("刚才的", "这个", "把这些"), reuse the same session.
+If the request is a new topic with no reference to prior work, create a new
+session inside `sessions/`.
+
+### Step 1 — Create or Reuse the Session Folder
+
+**New task**: create `<email-home>/sessions/<YYYYMMDDHHMM>/` (e.g.
+`202608081430`).
+
+**Continuing task**: reuse the `batch_folder` from the session's `configs.json`.
+Do NOT create a new folder.
+
+### Step 2 — Ingest User Files
+
+If the user uploads attachments for this task:
+
+1. Copy each uploaded file into the session folder.
+2. Record the copied path (relative to the session folder) in `attachments`.
+
+```
+User uploads: /path/to/uploads/简历.pdf
+       ↓ copy
+Session folder:  sessions/202608081430/简历.pdf
+       ↓ record in attachments
+configs.json:    {"path": "简历.pdf", "description": "个人简历"}
+```
+
+All task materials stay self-contained under one session folder.
+
+### Step 3 — Prepare Content
+
+- **Network Search**: Use WebSearch / WebFetch to gather information, download
+  files. Save into the session folder.
+- **User-Provided Files**: Already copied into the session folder in Step 2.
+
+### Step 4 — Generate Deliverables
+
+Produce task-specific files in the session folder:
+
+| Task Type | Example Deliverables |
+|:---|:---|
+| 行业调研 | `行业调研报告.pdf`, `数据汇总.xlsx` |
+| 工作日报 | `工作日报_20260808.pdf` |
+| 文献打包 | `论文列表.txt`, `论文合集.zip` |
+| 岗位应聘 | `简历.pdf`, `代表作品.pdf` |
+
+**Compression**: If a zip is needed, create it ad-hoc with `shutil.make_archive`
+in a helper script inside the session folder.
+
+### Step 5 — Write `sessions/<id>/configs.json`
 
 ```json
 {
-  "smtp": {
-    "server": "<SMTP_SERVER>",
-    "port": <SMTP_PORT>,
-    "sender_email": "<SENDER_EMAIL>",
-    "auth_code": "<AUTH_CODE>"
-  },
+  "smtp": {},
   "task": {
     "topic": "<TASK_TOPIC>",
     "subject": "<EMAIL_SUBJECT>",
@@ -83,111 +187,26 @@ Ask the user for all four items. Do NOT proceed with missing values.
   },
   "attachments": [
     {
-      "path": "<relative_to_batch_folder_or_absolute>",
+      "path": "<relative_to_session_folder_or_absolute>",
       "description": "<human-readable description>"
     }
   ]
 }
 ```
 
-**`send_papers.py`** — See [Appendix A](#appendix-a--send_paperspy).
-
-**`log.txt`** — Empty file for append-only logging.
-
-### SMTP Rules
-
-- Collected **once** and reused across all tasks.
-- Never modify `smtp` section after setup.
-- On provider change, update only the `smtp` section.
-
----
-
-## Phase 2: Per-Task Execution
-
-### Task Lifecycle — When to Create a New Folder
-
-| Situation | Action |
-|:---|:---|
-| User initiates a **brand-new task** (e.g., "搜索涡旋光论文") | Create a new `YYYYMMDDHHMM` folder |
-| User does **follow-up work** on the same task (e.g., "把刚才的论文打包发送") | **Reuse** the existing folder |
-| User asks to **send to a different recipient** but same materials | **Reuse** the existing folder |
-| User starts a **completely unrelated task** (e.g., after finishing papers, starts "整理招聘信息") | Create a new `YYYYMMDDHHMM` folder |
-
-**Rule of thumb**: If the user's request references the current task's materials or results ("刚才的", "这个", "把这些"), reuse the same folder. If the request is a new topic with no reference to prior work, create a new folder.
-
-### Step 1 — Create or Reuse Task Folder
-
-**New task**: Generate `auto_sender/<YYYYMMDDHHMM>/` (e.g., `202608081430`).
-
-**Continuing task**: Use the existing `batch_folder` from `configs.json`. Do NOT create a new folder.
-
-### Step 2 — Ingest User Files
-
-If the user uploads attachments for this task:
-
-1. Copy each uploaded file into the task folder.
-2. Record the copied path (relative to the task folder) for later use in `attachments`.
-
-```
-User uploads: C:\...\attachments\简历.pdf
-       ↓ copy
-Task folder:  auto_sender/202608081430/简历.pdf
-       ↓ record in attachments
-configs.json: {"path": "简历.pdf", "description": "个人简历"}
-```
-
-This ensures all task materials are self-contained under one folder. Subsequent operations — generating reports, creating zips, updating attachments — all happen within this same folder.
-
-### Step 3 — Prepare Content
-
-- **Network Search**: Use WebSearch / WebFetch to gather information, download files. Save into the task folder.
-- **User-Provided Files**: Already copied into the task folder in Step 2.
-
-### Step 4 — Generate Deliverables
-
-Produce task-specific files in the task folder. Naming is flexible and determined by the task:
-
-| Task Type | Example Deliverables |
-|:---|:---|
-| 行业调研 | `行业调研报告.pdf`, `数据汇总.xlsx` |
-| 工作日报 | `工作日报_20260808.pdf` |
-| 文献打包 | `论文列表.txt`, `论文合集.zip` |
-| 岗位应聘 | `简历.pdf`, `代表作品.pdf` |
-
-**Compression**: If a zip is needed, create it ad-hoc with `shutil.make_archive` in a helper script — no built-in zip config.
-
-**Helper scripts**: Create in `helper_scripts/` as temporary files. Not part of deliverables.
-
-### Step 5 — Update `configs.json`
-
-Modify the `task` section and `attachments` array. The `smtp` section stays untouched.
-
-```json
-"task": {
-  "topic": "<new_topic>",
-  "subject": "<email_subject>",
-  "body": "<email_body>",
-  "receiver_email": "<target@example.com>",
-  "batch_folder": "<new_timestamp>"
-},
-"attachments": [
-  {
-    "path": "<relative_to_batch_folder_or_absolute>",
-    "description": "<human-readable description>"
-  }
-]
-```
+- `"smtp": {}` — credentials come from the environment variables (Phase 1).
+- `batch_folder` must equal the session folder name.
+- Only `task` and `attachments` change between recipients in batch mode.
 
 **Attachment path resolution rules:**
 
 | Path Type | Example | Resolved To |
 |:---|:---|:---|
-| Absolute | `C:\Users\...\file.pdf` | Used as-is |
-| Relative | `report.pdf` | `{configs.json_dir}/{batch_folder}/report.pdf` |
+| Absolute | `/path/to/file.pdf` | Used as-is |
+| Relative | `report.pdf` | `<session folder>/report.pdf` |
 
-Relative paths are resolved against `{base_dir}/{batch_folder}`, so all task files
-naturally live under the timestamped task folder. Absolute paths are still
-supported for edge cases (e.g., referencing a file outside the project).
+Relative paths are resolved against the folder that holds `configs.json`
+(the session folder), so all task files naturally live inside the session.
 
 ---
 
@@ -196,10 +215,12 @@ supported for edge cases (e.g., referencing a file outside the project).
 ### Single Recipient
 
 ```bash
-cd auto_sender && python send_papers.py
+python <email-home>/send_papers.py <email-home>/sessions/YYYYMMDDHHMM/configs.json
 ```
 
-Reads `configs.json`, attaches files, sends, writes one log line.
+Reads the session config, resolves attachments, sends via SMTP SSL, appends
+one line to the shared `log.txt`, and registers an unknown recipient in
+`contacts.json`.
 
 ### Batch Sending
 
@@ -215,18 +236,17 @@ for each entry in the list:
        - subject  → differentiated or same
        - body     → differentiated or same
        - attachments → shared or per-recipient
-    3. AI updates configs.json (task + attachments fields)
-    4. AI runs: python send_papers.py
+    3. AI updates the session's configs.json (task + attachments fields)
+    4. AI runs: python <email-home>/send_papers.py <email-home>/sessions/<id>/configs.json
     5. log.txt gets one entry automatically
     6. If send fails → log error, continue to next
 ```
 
-**No fixed list format.** The user's list can be a TXT with `|` separators, a CSV
-attached, an Excel file, a Markdown table, or even inline text pasted in chat.
-The AI parses it on the fly.
+**No fixed list format.** TXT with `|` separators, CSV, Excel, a Markdown
+table, or inline text pasted in chat — the AI parses it on the fly.
 
-**No fixed content template.** The AI generates each recipient's subject, body,
-and attachments based on the user's natural-language instructions. Examples:
+**No fixed content template.** The AI generates each recipient's subject,
+body and attachments from the user's natural-language instructions:
 
 | User instruction | AI behavior |
 |:---|:---|
@@ -235,14 +255,15 @@ and attachments based on the user's natural-language instructions. Examples:
 | "前5个用简历A，后5个用简历B" | Switch attachment path per recipient |
 | "发给公司的不要论文附件" | Omit attachments for certain recipients |
 
-**The entire batch counts as one task** — all recipients share the same
+**The entire batch counts as one session** — all recipients share the same
 `batch_folder` and `topic`. Each recipient gets its own log line.
 
 **Error handling:** Failed sends are skipped. After the batch, report totals.
 
 ### Logging
 
-Every `send_papers.py` invocation writes one line to `log.txt`:
+Every `send_papers.py` invocation appends one line to the shared
+`<email-home>/log.txt`:
 
 ```
 [YYYY-MM-DD HH:MM:SS] folder=<batch_folder> | <OK/FAIL> | topic=<topic> | From <sender> | to <recipient> | <details>
@@ -250,48 +271,73 @@ Every `send_papers.py` invocation writes one line to `log.txt`:
 
 - Each recipient gets its own log line.
 - Failed sends include the error reason in `<details>`.
+- The log is shared and long-term: never clear it, never keep a second copy
+  per session.
 
 ---
 
 ## Quality Rules
 
-- Timestamped folders: `YYYYMMDDHHMM` (e.g., `202608081430`).
-- `configs.json` updates: only modify `task` and `attachments`; never touch `smtp`.
-- Attachment paths: use absolute paths where possible, or relative paths explicitly resolved against `configs.json` directory.
+- Sessions live in `<email-home>/sessions/YYYYMMDDHHMM/` (e.g., `202608081430`).
+- One contact book (`contacts.json`), one log (`log.txt`) — shared by all
+  agents and all sessions. Never copy them into a workspace.
+- Never write SMTP credentials into `configs.json`, logs, outputs or git.
+- Attachment paths: absolute paths as-is, or relative paths resolved against
+  the session folder that holds `configs.json`.
 - Code lines must not exceed 100 characters.
 - Chinese text in PDFs: SimSun (宋体) at 四号 (14pt).
 - English text in PDFs: Times New Roman at 四号 (14pt).
 - Reports must not contain "AI Generated" watermarks.
-- Each task is isolated by its timestamped folder.
+- Each task is isolated by its session folder.
 
 ---
 
 ## Appendix A — `send_papers.py`
 
-Create as `auto_sender/send_papers.py` during first-time setup. This is the only script needed — no separate batch or zip scripts.
+Place in the root of the shared email home. This is the only script needed —
+no separate batch or zip scripts.
 
 ```python
 """
-send_papers.py -- Email Sender
-==============================
-Reads configs.json, resolves attachment paths, sends email, writes log.
+send_papers.py -- Email Sender (shared email home)
+==================================================
+Reads one session's configs.json (sessions/<YYYYMMDDHHMM>/configs.json),
+resolves attachments, sends the email via SMTP, appends one line to the
+shared send log, and auto-registers unknown recipients in the contact book.
+
+Shared email home (single source of truth):
+    <email-home>/
+        contacts.json / contacts.md / add_contact.py / contact_lookup.py
+        log.txt                          # append-only send log
+        sessions/<YYYYMMDDHHMM>/         # one folder per task (materials + configs.json)
+
 Attachment paths: absolute paths are used as-is; relative paths are
-resolved against the configs.json directory.
+resolved against the directory that holds configs.json (the session folder).
+SMTP credentials: env vars first (SMTP_SERVER / SMTP_PORT /
+SMTP_SENDER_EMAIL / SMTP_AUTH_CODE), falling back to the config's smtp block.
 
 Usage:
-    python send_papers.py [config_path]
-    config_path: path to configs.json (default: ./configs.json)
+    python send_papers.py sessions/<YYYYMMDDHHMM>/configs.json
+
+Exit codes:
+    0 -- email sent successfully
+    1 -- configuration error or send failure (still logged)
 """
 
 import json
 import os
 import sys
 import smtplib
+from datetime import datetime
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.mime.base import MIMEBase
-from email import encoders
-from datetime import datetime
+
+
+def shared_dir():
+    """Shared email home: $EMAIL_HOME if set, else this script's directory."""
+    return os.environ.get("EMAIL_HOME") or os.path.dirname(os.path.abspath(__file__))
 
 
 def load_config(config_path):
@@ -303,11 +349,22 @@ def load_config(config_path):
         return json.load(f)
 
 
-def write_log(base_dir, config, success, msg):
-    """Append one entry to log.txt."""
-    log_path = os.path.join(base_dir, "log.txt")
+def resolve_smtp(config):
+    """SMTP settings: environment variables win over the config's smtp block."""
+    cfg = config.get("smtp") or {}
+    return {
+        "server": os.environ.get("SMTP_SERVER") or cfg.get("server", ""),
+        "port": int(os.environ.get("SMTP_PORT") or cfg.get("port") or 465),
+        "sender_email": os.environ.get("SMTP_SENDER_EMAIL") or cfg.get("sender_email", ""),
+        "auth_code": os.environ.get("SMTP_AUTH_CODE") or cfg.get("auth_code", ""),
+    }
+
+
+def write_log(config, success, msg):
+    """Append one entry to the shared log.txt."""
+    log_path = os.path.join(shared_dir(), "log.txt")
     task = config["task"]
-    smtp = config["smtp"]
+    smtp = resolve_smtp(config)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     status = "OK" if success else "FAIL"
     entry = (
@@ -320,15 +377,12 @@ def write_log(base_dir, config, success, msg):
     print(f"[LOG] {entry.strip()}")
 
 
-def resolve_path(base_dir, batch_folder, path):
-    """Resolve attachment path.
-    Absolute paths are used as-is.
-    Relative paths are resolved against {base_dir}/{batch_folder}.
-    This ensures all task files naturally live under the task folder.
-    """
+def resolve_path(base_dir, path):
+    """Absolute paths are used as-is; relative paths resolve against base_dir
+    (the session folder that holds configs.json)."""
     if os.path.isabs(path):
         return path
-    return os.path.join(base_dir, batch_folder, path)
+    return os.path.join(base_dir, path)
 
 
 def attach_file(msg, file_path, filename=None):
@@ -353,10 +407,9 @@ def attach_file(msg, file_path, filename=None):
 
 def send_email(config, base_dir):
     """Send one email based on config. Returns (success, message)."""
-    smtp_cfg = config["smtp"]
+    smtp_cfg = resolve_smtp(config)
     task = config["task"]
     attachments = config.get("attachments", [])
-    batch_folder = task["batch_folder"]
 
     msg = MIMEMultipart()
     msg["From"] = smtp_cfg["sender_email"]
@@ -371,7 +424,7 @@ def send_email(config, base_dir):
     attached_count = 0
     total_size = 0
     for item in attachments:
-        fpath = resolve_path(base_dir, batch_folder, item["path"])
+        fpath = resolve_path(base_dir, item["path"])
         if attach_file(msg, fpath):
             attached_count += 1
             total_size += os.path.getsize(fpath)
@@ -386,7 +439,7 @@ def send_email(config, base_dir):
         )
         server.quit()
         msg_ok = (
-            f"Sent ({total_size/(1024.0*1024.0):.1f} MB, "
+            f"Sent ({total_size / (1024.0 * 1024.0):.1f} MB, "
             f"{attached_count} attachments)"
         )
         print(f"[EMAIL] {msg_ok}")
@@ -402,22 +455,184 @@ def main():
     base_dir = os.path.dirname(os.path.abspath(config_path))
 
     print("=" * 80)
-    print(f"  send_papers.py -- Email Sender")
+    print("  send_papers.py -- Email Sender")
     print(f"  Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 80)
 
     config = load_config(config_path)
     success, msg = send_email(config, base_dir)
-    write_log(base_dir, config, success, msg)
+    write_log(config, success, msg)
+
+    # Auto-add unknown recipient to the shared contact book after a successful send
+    if success:
+        try:
+            sd = shared_dir()
+            if sd not in sys.path:
+                sys.path.insert(0, sd)
+            from add_contact import add_or_update
+            rcpt = config['task']['receiver_email'].strip().lower()
+            topic = config['task'].get('topic', '')
+            created, c = add_or_update(rcpt, name='', org='', role='auto-added contact',
+                                       note=f"auto-added from sent mail ({datetime.now().strftime('%Y-%m-%d')}): {topic}")
+            print(f"[CONTACTS] {'Added' if created else 'Existing'} contact: {rcpt}")
+        except Exception as e:
+            print(f"[CONTACTS] WARN: could not update contact book: {e}")
 
     print("=" * 80)
     if success:
         print("  All done! Email sent successfully.")
     else:
-        print("  Email sending failed. Check SMTP config.")
+        print("  Email sending failed. Check SMTP env vars / config / log.txt.")
     print("=" * 80)
+
+    sys.exit(0 if success else 1)
 
 
 if __name__ == "__main__":
+    main()
+```
+
+---
+
+## Appendix B — `contact_lookup.py`
+
+```python
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""Lookup a person/organization/alias in contacts.json.
+
+Usage:
+    python contact_lookup.py <name/alias/email>
+    python contact_lookup.py --list
+"""
+import json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, 'contacts.json')
+
+
+def load():
+    with open(DATA, 'r', encoding='utf-8') as f:
+        return json.load(f)['contacts']
+
+
+def search(query):
+    q = query.lower().strip()
+    hits = []
+    for c in load():
+        fields = [c.get('name', ''), c.get('org', ''), c.get('email', ''), c.get('note', '')] + c.get('aliases', [])
+        if any(q in str(x).lower() for x in fields if x):
+            hits.append(c)
+    return hits
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+        print(__doc__); return
+    if sys.argv[1] == '--list':
+        for c in load():
+            print(f"{c['email']}\t{c.get('name', '')}\t{c.get('org', '')}\t{c.get('role', '')}")
+        return
+    q = ' '.join(sys.argv[1:])
+    hits = search(q)
+    if not hits:
+        print('NO MATCH for', repr(q)); return
+    for c in hits:
+        print(f"{c.get('name', '') or '(no name)'} <{c['email']}> | {c.get('org', '')} | {c.get('role', '')}")
+        if c.get('aliases'): print('  aliases:', ', '.join(c['aliases']))
+        if c.get('note'): print('  note:', c['note'])
+
+
+if __name__ == '__main__':
+    main()
+```
+
+---
+
+## Appendix C — `add_contact.py`
+
+```python
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""Add or update a contact in contacts.json and rebuild contacts.md.
+
+Usage:
+    python add_contact.py <email> [name] [--org ORG] [--role ROLE] [--alias A] [--note NOTE]
+"""
+import json, os, sys, argparse, datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, 'contacts.json')
+MD = os.path.join(HERE, 'contacts.md')
+
+
+def rebuild_md(data):
+    lines = ['# Contacts', '', f"Updated: {data.get('updated', '')}", '',
+             '| Name | Email | Org / Role | Aliases / Note |', '|---|---|---|---|']
+    for c in data['contacts']:
+        org = ' / '.join([x for x in [c.get('org', ''), c.get('role', '')] if x])
+        al = ', '.join(c.get('aliases', []))
+        note = (al + (' — ' if al and c.get('note') else '') + c.get('note', '')).strip()
+        lines.append(f"| {c.get('name', '')} | {c['email']} | {org} | {note} |")
+    with open(MD, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def add_or_update(email, name='', org='', role='', aliases=None, note=''):
+    email = email.strip().lower()
+    if not email or '@' not in email:
+        raise ValueError('invalid email: ' + repr(email))
+    if os.path.exists(DATA):
+        data = json.load(open(DATA, encoding='utf-8'))
+    else:
+        data = {'updated': datetime.date.today().isoformat(), 'contacts': []}
+    data['updated'] = datetime.date.today().isoformat()
+    aliases = [a for a in (aliases or []) if a]
+    existing = None
+    for c in data['contacts']:
+        if c['email'].lower() == email:
+            existing = c
+            break
+    if existing is None:
+        data['contacts'].append({
+            'email': email,
+            'name': name,
+            'org': org,
+            'role': role or 'auto-added contact',
+            'aliases': sorted(set(aliases + ([name] if name else []))),
+            'note': note,
+        })
+        created = True
+    else:
+        created = False
+        if name and not existing.get('name'): existing['name'] = name
+        if org and not existing.get('org'): existing['org'] = org
+        if role and not existing.get('role'): existing['role'] = role
+        alset = set(existing.get('aliases', []))
+        if name: alset.add(name)
+        alset.update(aliases)
+        existing['aliases'] = sorted(a for a in alset if a and a != email)
+        if note and note not in existing.get('note', ''):
+            existing['note'] = (existing.get('note', '') + '; ' + note).strip('; ')
+    with open(DATA, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    rebuild_md(data)
+    return created, existing or data['contacts'][-1]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('email')
+    ap.add_argument('name', nargs='?', default='')
+    ap.add_argument('--org', default='')
+    ap.add_argument('--role', default='')
+    ap.add_argument('--alias', action='append', default=[])
+    ap.add_argument('--note', default='')
+    a = ap.parse_args()
+    created, c = add_or_update(a.email, a.name, a.org, a.role, a.alias, a.note)
+    print(('ADDED' if created else 'UPDATED'), c['email'], '|', c.get('name', ''), '|', c.get('role', ''))
+
+
+if __name__ == '__main__':
     main()
 ```

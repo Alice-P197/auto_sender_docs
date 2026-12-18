@@ -170,26 +170,26 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
     <div class="hero-badge">SKILL · WORKFLOW</div>
     <h1 class="hero-name">Auto <span>Sender</span></h1>
     <p class="hero-desc">
-      自动化邮件工作流系统——从材料收集、内容生成到邮件投递，
-      三阶段流水线架构，支持单发与批量差异化发送，每次执行自动记录日志。
+      自动化邮件工作流系统——从材料收集、内容生成到邮件投递。
+      一个共享发信库：一份通讯录、一份长期发信记录，每次任务在库里开一个新 session。
     </p>
     <div class="hero-pipeline">
       <div class="pipe-node">
         <div class="label">Phase 1</div>
         <div class="title">首次执行</div>
-        <div class="sub">创建目录 · 配置 SMTP</div>
+        <div class="sub">创建共享发信库 · SMTP 走环境变量</div>
       </div>
       <div class="pipe-arrow">→</div>
       <div class="pipe-node">
         <div class="label">Phase 2</div>
         <div class="title">每次任务</div>
-        <div class="sub">创建文件夹 · 准备内容</div>
+        <div class="sub">新建 session · 准备内容</div>
       </div>
       <div class="pipe-arrow">→</div>
       <div class="pipe-node">
         <div class="label">Phase 3</div>
         <div class="title">邮件发送</div>
-        <div class="sub">更新配置 · 发送 · 记录日志</div>
+        <div class="sub">更新配置 · 发送 · 记日志 · 登记联系人</div>
       </div>
     </div>
   </div>
@@ -201,41 +201,42 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
 <section id="architecture">
   <div class="section-inner reveal">
     <div class="section-label">三阶段架构</div>
-    <h2 class="section-title">一次配置，重复执行</h2>
-    <p class="section-sub">SMTP 配置仅需首次输入，后续任务只需关注内容准备和邮件发送</p>
+    <h2 class="section-title">一次建库，所有任务复用</h2>
+    <p class="section-sub">共享发信库只建一次；SMTP 凭据只放环境变量，通讯录、发信记录和所有 session 长期留在库里</p>
 
     <div class="phase-row">
       <div class="phase-card accent-green">
         <div class="phase-num">PHASE 1 · 仅一次</div>
         <div class="phase-name">首次执行</div>
         <ul class="phase-steps">
-          <li>生成 auto_sender/ 目录结构</li>
-          <li>创建 configs.json 模板</li>
-          <li>创建 send_papers.py 核心脚本</li>
-          <li>创建空 log.txt 日志文件</li>
-          <li>收集 SMTP 四要素：服务器 / 端口 / 邮箱 / 授权码</li>
-          <li>写入 smtp 配置段（此后永不修改）</li>
+          <li>创建共享发信库 email-home/（全机唯一，不在工作区另建 auto_sender/）</li>
+          <li>创建 contacts.json / contacts.md 通讯录</li>
+          <li>创建 send_papers.py 与 contact_lookup.py / add_contact.py</li>
+          <li>创建空 log.txt（长期发信记录）</li>
+          <li>SMTP 凭据写入环境变量：SMTP_SERVER / SMTP_PORT / SMTP_SENDER_EMAIL / SMTP_AUTH_CODE</li>
+          <li>凭据不写进配置、不提交、不打印</li>
         </ul>
       </div>
       <div class="phase-card accent-amber">
         <div class="phase-num">PHASE 2 · 每次任务</div>
         <div class="phase-name">每次任务</div>
         <ul class="phase-steps">
-          <li>判断：新任务创建文件夹 / 延续任务复用文件夹</li>
-          <li>复制用户上传文件到任务文件夹</li>
+          <li>判断：新任务在 sessions/ 下新建 session / 延续任务复用 session</li>
+          <li>复制用户上传文件到 session 文件夹</li>
           <li>网络搜索或本地准备内容</li>
           <li>生成交付物（报告、列表、压缩包等）</li>
-          <li>更新 configs.json 的 task 和 attachments</li>
+          <li>在 session 内写 configs.json（task + attachments）</li>
         </ul>
       </div>
       <div class="phase-card accent-orange">
         <div class="phase-num">PHASE 3 · 每次发送</div>
         <div class="phase-name">邮件发送</div>
         <ul class="phase-steps">
-          <li>读取 configs.json 配置</li>
-          <li>解析附件路径（绝对路径直接用 / 相对路径以任务文件夹为基准）</li>
+          <li>先查通讯录：contact_lookup.py 确认收件人</li>
+          <li>读取 session 的 configs.json</li>
+          <li>解析附件路径（绝对路径直接用 / 相对路径以 session 文件夹为基准）</li>
           <li>通过 SMTP SSL 发送邮件</li>
-          <li>写入 log.txt 日志（每条一行）</li>
+          <li>追加 log.txt 长期日志（每条一行）；新收件人自动登记进 contacts.json</li>
           <li>批量模式下逐条循环：更新 config → 发送 → 下一条</li>
         </ul>
       </div>
@@ -296,9 +297,9 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
 <!-- LIFECYCLE -->
 <section id="lifecycle">
   <div class="section-inner reveal">
-    <div class="section-label">任务生命周期</div>
-    <h2 class="section-title">何时创建新文件夹？</h2>
-    <p class="section-sub">同一个任务内的多次操作复用同一文件夹，只有不相关的新任务才创建新文件夹</p>
+    <div class="section-label">Session 生命周期</div>
+    <h2 class="section-title">何时创建新 session？</h2>
+    <p class="section-sub">同一个任务内的多次操作复用同一 session，只有不相关的新任务才在 sessions/ 下新建</p>
     <div style="overflow-x:auto">
     <table class="lifecycle-table">
       <thead>
@@ -308,22 +309,22 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
         <tr>
           <td>全新任务</td>
           <td style="font-family:var(--mono);font-size:0.82rem">"搜索涡旋光论文"</td>
-          <td class="action-create">创建新文件夹 YYYYMMDDHHMM</td>
+          <td class="action-create">在 sessions/ 下新建 YYYYMMDDHHMM</td>
         </tr>
         <tr>
           <td>同一任务的后续操作</td>
           <td style="font-family:var(--mono);font-size:0.82rem">"把刚才的论文打包发送"</td>
-          <td class="action-reuse">复用现有文件夹</td>
+          <td class="action-reuse">复用现有 session</td>
         </tr>
         <tr>
           <td>同一材料换收件人</td>
-          <td style="font-family:var(--mono);font-size:0.82rem">"把刚才的邮件也发给 xxx@qq.com"</td>
-          <td class="action-reuse">复用现有文件夹</td>
+          <td style="font-family:var(--mono);font-size:0.82rem">"把刚才的邮件也发给 xxx@example.com"</td>
+          <td class="action-reuse">复用现有 session</td>
         </tr>
         <tr>
           <td>不相关的新任务</td>
           <td style="font-family:var(--mono);font-size:0.82rem">"整理招聘信息"（上一任务是论文搜索）</td>
-          <td class="action-create">创建新文件夹 YYYYMMDDHHMM</td>
+          <td class="action-create">在 sessions/ 下新建 YYYYMMDDHHMM</td>
         </tr>
       </tbody>
     </table>
@@ -363,15 +364,15 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
         <div class="batch-step">
           <div class="step-num">3</div>
           <div class="step-content">
-            <h4>更新 configs.json</h4>
-            <p>修改 task.subject、task.body、task.receiver_email、attachments 字段。</p>
+            <h4>更新 session 的 configs.json</h4>
+            <p>修改该 session configs.json 里的 task.subject、task.body、task.receiver_email、attachments 字段。</p>
           </div>
         </div>
         <div class="batch-step">
           <div class="step-num">4</div>
           <div class="step-content">
             <h4>执行 send_papers.py</h4>
-            <p>读取配置 → 解析附件路径 → SMTP 发送 → 自动写入 log.txt 一条日志。</p>
+            <p>读取配置 → 解析附件路径 → SMTP 发送 → 追加 log.txt 一条日志 → 新收件人自动登记通讯录。</p>
           </div>
         </div>
         <div class="batch-step">
@@ -418,35 +419,39 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
 <section id="structure">
   <div class="section-inner reveal">
     <div class="section-label">目录结构与配置</div>
-    <h2 class="section-title">项目文件布局</h2>
-    <p class="section-sub">每个任务隔离在时间戳文件夹中，所有文件自包含，路径解析自动以任务文件夹为基准</p>
+    <h2 class="section-title">共享发信库布局</h2>
+    <p class="section-sub">所有 session 都在同一个共享发信库里；通讯录一份、发信记录一份，长期累积</p>
 
     <div class="dir-tree">
-      <span class="dir">auto_sender/</span><br>
-      <span class="indent"><span class="file">configs.json</span>      <span class="comment"># SMTP + 任务配置（smtp 段仅写一次）</span></span><br>
+      <span class="dir">email-home/</span><br>
+      <span class="indent"><span class="file">contacts.json</span>     <span class="comment"># 通讯录（唯一真源）</span></span><br>
+      <span class="indent"><span class="file">contacts.md</span>       <span class="comment"># 通讯录可读版（自动生成）</span></span><br>
+      <span class="indent"><span class="file">contact_lookup.py</span> <span class="comment"># 查联系人</span></span><br>
+      <span class="indent"><span class="file">add_contact.py</span>    <span class="comment"># 登记 / 更新联系人</span></span><br>
+      <span class="indent"><span class="file">log.txt</span>           <span class="comment"># 长期发信记录（append-only，每封一行）</span></span><br>
       <span class="indent"><span class="file">send_papers.py</span>    <span class="comment"># 核心发送脚本（唯一脚本）</span></span><br>
-      <span class="indent"><span class="file">log.txt</span>           <span class="comment"># 每条发送一行日志</span></span><br>
-      <span class="indent"><span class="dir">202608081430/</span>      <span class="comment"># 时间戳任务文件夹</span></span><br>
-      <span class="indent" style="margin-left:3rem"><span class="file">简历.pdf</span></span><br>
-      <span class="indent" style="margin-left:3rem"><span class="file">行业调研报告.pdf</span></span><br>
-      <span class="indent" style="margin-left:3rem"><span class="file">论文列表.txt</span></span><br>
-      <span class="indent"><span class="dir">helper_scripts/</span>   <span class="comment"># 临时辅助脚本（非交付物）</span></span>
+      <span class="indent"><span class="dir">sessions/</span>         <span class="comment"># 每次发信一个 session</span></span><br>
+      <span class="indent" style="margin-left:3rem"><span class="dir">202608081430/</span> <span class="comment"># 本次任务：材料 + configs.json</span></span><br>
+      <span class="indent" style="margin-left:6rem"><span class="file">configs.json</span></span><br>
+      <span class="indent" style="margin-left:6rem"><span class="file">简历.pdf</span></span><br>
+      <span class="indent" style="margin-left:6rem"><span class="file">行业调研报告.pdf</span></span><br>
+      <span class="indent" style="margin-left:6rem"><span class="file">论文列表.zip</span></span>
     </div>
 
     <div style="margin-top:2.5rem">
       <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">附件路径解析规则：</p>
       <div class="code-block">
         <span class="comment"># 绝对路径 → 直接使用</span><br>
-        <span class="str">"C:\\Users\\...\\file.pdf"</span>  →  原样使用<br><br>
-        <span class="comment"># 相对路径 → 以 {base_dir}/{batch_folder} 为基准</span><br>
-        <span class="str">"report.pdf"</span>  →  <span class="val">auto_sender/202608081430/report.pdf</span>
+        <span class="str">"/path/to/file.pdf"</span>  →  原样使用<br><br>
+        <span class="comment"># 相对路径 → 以 session 文件夹为基准</span><br>
+        <span class="str">"report.pdf"</span>  →  <span class="val">email-home/sessions/202608081430/report.pdf</span>
       </div>
     </div>
 
     <div style="margin-top:2.5rem">
       <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">日志格式（每条一行）：</p>
       <div class="code-block">
-        [<span class="val">2026-08-08 20:40:11</span>] folder=<span class="val">202608082100</span> | <span class="key">OK</span> | topic=<span class="val">kjdb_application</span> | From <span class="val">sender@163.com</span> | to <span class="val">kjdbbjb@cast.org.cn</span> | Sent (7.0 MB, 3 attachments)
+        [<span class="val">2026-08-08 20:40:11</span>] folder=<span class="val">202608081430</span> | <span class="key">OK</span> | topic=<span class="val">industry_report</span> | From <span class="val">sender@example.com</span> | to <span class="val">recipient@example.com</span> | Sent (7.0 MB, 3 attachments)
       </div>
     </div>
   </div>
