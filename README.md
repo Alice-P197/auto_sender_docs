@@ -50,7 +50,12 @@ email-home/                      # 共享发信库（全机唯一一份，位置
 - 附件路径支持绝对路径，也支持相对 session 文件夹的相对路径。
 - 批量发送由 Agent 在对话中编排，支持 TXT / CSV / Excel / Markdown 表格等任意列表格式。
 
+## 在线查看
+
+- 工作流可视化页：https://alice-p197.github.io/auto_sender_docs/
+
 ## 仓库内容
 
+- `index.html` — 入口页（跳转到工作流可视化页）
 - `SKILL.md` — Skill 定义文档（Agent 执行工作流）
 - `auto_sender_workflow.html` — 工作流可视化说明
