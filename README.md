@@ -12,6 +12,9 @@
 - **长期发信记录**：每次发送追加一行到 `log.txt`，失败记录原因并继续下一个
 - **单发与批量**：支持单个收件人，也支持按邮箱列表批量投递，可为每个收件人生成不同内容
 - **凭据安全**：SMTP 凭据只来自环境变量（`SMTP_SERVER`、`SMTP_PORT`、`SMTP_SENDER_EMAIL`、`SMTP_AUTH_CODE`），不写进配置、不入库、不打印
+- **多邮箱收发**：`mailboxes.json` 注册表按名字管理多个邮箱（只写主机/地址与环境变量名）；`configs.json` 的 `sender_account` 选发件邮箱，`inbox.py --account` 读收件箱（IMAP，默认只读）
+- **富文本正文**：`task.html` / `task.html_file` 写 HTML，以 `multipart/alternative`（纯文本 + HTML）发送；省略 `body` 时自动从 HTML 提取纯文本
+- **多种附件**：`attachments` 列表可放任意多个文件（路径字符串或 `{"path", "filename"}`），按扩展名识别 MIME 类型
 
 ## 适用场景
 
@@ -32,6 +35,8 @@ email-home/                      # 共享发信库（全机唯一一份，位置
 ├── add_contact.py               # 登记 / 更新联系人
 ├── log.txt                      # 长期发信记录（append-only，每封一行）
 ├── send_papers.py               # 核心发送脚本
+├── mail_accounts.py             # 多邮箱账号注册表助手
+├── inbox.py                     # 收件箱（IMAP：list / unread / show / search / mark / move）
 └── sessions/
     └── YYYYMMDDHHMM/            # 每次发信一个 session
         ├── configs.json         # 本次 session 的任务配置
@@ -40,7 +45,7 @@ email-home/                      # 共享发信库（全机唯一一份，位置
 
 ## 使用方式
 
-1. 首次使用：准备一个共享发信库目录（如 `~/email-home/`，由 `EMAIL_HOME` 环境变量指定），并在环境变量里配置 SMTP 四项。
+1. 首次使用：准备一个共享发信库目录（如 `~/email-home/`，由 `EMAIL_HOME` 环境变量指定），并在环境变量里配置 SMTP 四项；要多个邮箱就再加一份 `mailboxes.json` 注册表。
 2. 描述任务，例如“把这份材料发给这个邮箱列表”。
 3. Agent 会先查通讯录，在 `sessions/YYYYMMDDHHMM/` 里准备材料与 `configs.json`，然后逐个发送；邮件的记录与新收件人会自动写入共享库。
 

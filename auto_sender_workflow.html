@@ -154,6 +154,7 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
     <a href="#" class="nav-logo">auto_sender<span> · 工作流</span></a>
     <ul class="nav-links">
       <li><a href="#architecture">架构</a></li>
+      <li><a href="#capabilities">能力</a></li>
       <li><a href="#scenarios">场景</a></li>
       <li><a href="#lifecycle">生命周期</a></li>
       <li><a href="#batch">批量发送</a></li>
@@ -172,6 +173,7 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
     <p class="hero-desc">
       自动化邮件工作流系统——从材料收集、内容生成到邮件投递。
       一个共享发信库：一份通讯录、一份长期发信记录，每次任务在库里开一个新 session。
+      支持多邮箱收发、HTML 富文本正文与多种附件。
     </p>
     <div class="hero-pipeline">
       <div class="pipe-node">
@@ -214,6 +216,7 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
           <li>创建 send_papers.py 与 contact_lookup.py / add_contact.py</li>
           <li>创建空 log.txt（长期发信记录）</li>
           <li>SMTP 凭据写入环境变量：SMTP_SERVER / SMTP_PORT / SMTP_SENDER_EMAIL / SMTP_AUTH_CODE</li>
+          <li>（可选）多邮箱注册表 mailboxes.json：按名字选发件 / 收件邮箱，表里只写主机、地址与环境变量名</li>
           <li>凭据不写进配置、不提交、不打印</li>
         </ul>
       </div>
@@ -235,7 +238,8 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
           <li>先查通讯录：contact_lookup.py 确认收件人</li>
           <li>读取 session 的 configs.json</li>
           <li>解析附件路径（绝对路径直接用 / 相对路径以 session 文件夹为基准）</li>
-          <li>通过 SMTP SSL 发送邮件</li>
+          <li>通过 SMTP SSL 发送邮件（可选 sender_account 指定发件邮箱）</li>
+          <li>正文支持 HTML 富文本（task.html / html_file → 纯文本 + HTML 两段）；attachments 支持多个文件与多种类型</li>
           <li>追加 log.txt 长期日志（每条一行）；新收件人自动登记进 contacts.json</li>
           <li>批量模式下逐条循环：更新 config → 发送 → 下一条</li>
         </ul>
@@ -243,6 +247,35 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
     </div>
   </div>
 </section>
+
+<div class="section-divider"></div>
+
+<!-- CAPABILITIES -->
+<section id="capabilities">
+  <div class="section-inner reveal">
+    <div class="section-label">能力</div>
+    <h2 class="section-title">多邮箱 · 富文本 · 多附件</h2>
+    <p class="section-sub">发信与收信都支持多个邮箱；正文可以是 HTML 富文本；附件数量与类型不限</p>
+    <div class="scenario-grid">
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128235;</span>多邮箱收发</div>
+        <div class="s-trigger">mailboxes.json 注册表：主机 / 端口 / 地址 + 环境变量名，凭据不进仓库</div>
+        <div class="s-flow">发信：sender_account 选邮箱 → SMTP SSL ｜ 收信：inbox.py --account → IMAP（默认只读）</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#127912;</span>富文本 / HTML 正文</div>
+        <div class="s-trigger">task.html 或 task.html_file 写 HTML；省略 body 时自动从 HTML 提取纯文本</div>
+        <div class="s-flow">multipart/alternative：纯文本 + HTML 一起发送</div>
+      </div>
+      <div class="scenario-item">
+        <div class="s-name"><span class="icon">&#128206;</span>多种附件</div>
+        <div class="s-trigger">attachments 放任意多个文件：路径字符串或 {"path", "filename"}</div>
+        <div class="s-flow">按扩展名识别 MIME 类型（PDF / 图片 / JSON / CSV / ZIP / 文本）→ 一并附上</div>
+      </div>
+    </div>
+  </div>
+</section>
+
 
 <div class="section-divider"></div>
 
@@ -429,7 +462,9 @@ footer{background:var(--bg2);border-top:1px solid var(--line);text-align:center;
       <span class="indent"><span class="file">contact_lookup.py</span> <span class="comment"># 查联系人</span></span><br>
       <span class="indent"><span class="file">add_contact.py</span>    <span class="comment"># 登记 / 更新联系人</span></span><br>
       <span class="indent"><span class="file">log.txt</span>           <span class="comment"># 长期发信记录（append-only，每封一行）</span></span><br>
-      <span class="indent"><span class="file">send_papers.py</span>    <span class="comment"># 核心发送脚本（唯一脚本）</span></span><br>
+      <span class="indent"><span class="file">send_papers.py</span>    <span class="comment"># 核心发送脚本（多邮箱 / HTML 正文 / 多附件）</span></span><br>
+      <span class="indent"><span class="file">mail_accounts.py</span>   <span class="comment"># 多邮箱账号注册表助手（mailboxes.json）</span></span><br>
+      <span class="indent"><span class="file">inbox.py</span>           <span class="comment"># 收件箱（IMAP：list / unread / show / search / mark / move）</span></span><br>
       <span class="indent"><span class="dir">sessions/</span>         <span class="comment"># 每次发信一个 session</span></span><br>
       <span class="indent" style="margin-left:3rem"><span class="dir">202608081430/</span> <span class="comment"># 本次任务：材料 + configs.json</span></span><br>
       <span class="indent" style="margin-left:6rem"><span class="file">configs.json</span></span><br>

@@ -1,6 +1,6 @@
 ---
 name: "auto-sender"
-description: "Automated email workflow built around one shared email home (one contact book, one long-term send log, one session per task): collect materials, generate reports, package files, send via SMTP with batch support. Invoke when user asks to search & send, batch email, daily report delivery, job applications, or any task involving email with attachments."
+description: "Automated email workflow built around one shared email home (one contact book, one long-term send log, one session per task): collect materials, generate reports, package files, send via SMTP with batch support. Invoke when user asks to search & send, batch email, daily report delivery, job applications, or any task involving email with attachments.; supports multiple mailbox accounts (send + IMAP inbox), rich-text HTML bodies, and multiple attachments"
 ---
 
 # Auto Sender — Shared Email Home
@@ -14,6 +14,9 @@ session on the machine:
 - **one contact book** — `contacts.json` (+ human-readable `contacts.md`)
 - **one long-term send log** — `log.txt` (append-only, one line per email)
 - **one session per task** — `sessions/YYYYMMDDHHMM/` (materials + `configs.json`)
+- **multiple mailboxes** — one account registry (`mailboxes.json`); `sender_account` picks the sender, `inbox.py --account` reads an inbox (IMAP, read-only by default)
+- **rich-text body** — `task.html` / `task.html_file` sends `multipart/alternative` (plain text + HTML)
+- **multiple attachments** — `attachments` accepts any number of files (string paths or `{"path", "filename"}`); MIME type is guessed from the extension
 
 Do **not** create a new `auto_sender/` folder in each workspace. When you need
 to send email, open a **new session** under `<email-home>/sessions/` and reuse
@@ -27,6 +30,8 @@ email-home/                      # 共享发信库（全机唯一一份，位置
 ├── add_contact.py               # 登记 / 更新联系人并重建 contacts.md
 ├── log.txt                      # 长期发信记录（append-only，每封一行）
 ├── send_papers.py               # 核心发送脚本
+├── mail_accounts.py             # 多邮箱账号注册表助手（读 mailboxes.json）
+├── inbox.py                     # 收件箱（IMAP：list / unread / show / search / mark / move）
 ├── AGENTS.md (optional)         # 发信规则 / 用户资料，供 Agent 阅读
 └── sessions/
     └── YYYYMMDDHHMM/            # 每次发信一个 session：材料 + configs.json
@@ -94,6 +99,36 @@ email-home/
 - **Never** write the auth code into `configs.json`, logs, session files or
   version control. Never print it.
 - On provider change, update only the environment variables.
+
+---
+
+### Step 4 — Multiple Mailboxes (optional, registry-based)
+
+A single machine can use several mailboxes for both sending and receiving. Accounts
+live in one registry file `mailboxes.json` (kept **outside** version control, in the
+secrets directory). It stores only host/port/address and the **names** of the
+environment variables that hold the user and the auth code — never the secrets.
+
+```json
+{
+  "default": "work",
+  "accounts": {
+    "work":   {"address": "me@example.com",  "smtp_host": "smtp.example.com", "smtp_port": 465,
+               "imap_host": "imap.example.com", "imap_port": 993,
+               "user_env": "WORK_EMAIL_USER", "pass_env": "WORK_EMAIL_CODE"},
+    "backup": {"address": "me@backup.example", "smtp_host": "smtp.backup.example", "smtp_port": 465,
+               "imap_host": "imap.backup.example", "imap_port": 993,
+               "user_env": "BACKUP_EMAIL_USER", "pass_env": "BACKUP_EMAIL_CODE"}
+  }
+}
+```
+
+- `mail_accounts.py` reads this registry: `resolve(name, "smtp"|"imap")` returns
+  host/port/user/password/address; credentials come from the env vars named in the entry.
+- **Sending**: put `"sender_account": "<name>"` at the top level of `configs.json`.
+  Omit it to keep the legacy single-mailbox behaviour (`SMTP_*` env vars).
+- **Receiving**: `python inbox.py list --account <name>` (see Phase 4).
+- Adding a mailbox = add one registry entry and export its two environment variables.
 
 ---
 
@@ -177,23 +212,33 @@ in a helper script inside the session folder.
 
 ```json
 {
+  "sender_account": "<account-name-from-mailboxes.json; optional>",
   "smtp": {},
   "task": {
     "topic": "<TASK_TOPIC>",
     "subject": "<EMAIL_SUBJECT>",
-    "body": "<EMAIL_BODY>",
+    "body": "<PLAIN_TEXT_BODY (optional when html is given)>",
+    "html": "<optional: HTML body string>",
+    "html_file": "<optional: path to an HTML file (relative to session folder or absolute)>",
     "receiver_email": "<RECEIVER_EMAIL>",
     "batch_folder": "<YYYYMMDDHHMM>"
   },
   "attachments": [
-    {
-      "path": "<relative_to_session_folder_or_absolute>",
-      "description": "<human-readable description>"
-    }
+    "report.pdf",
+    {"path": "figures/fig1.png", "filename": "Figure-1.png"},
+    {"path": "<relative_to_session_folder_or_absolute>", "description": "<human-readable description>"}
   ]
 }
 ```
 
+- `sender_account` — optional; picks a mailbox from `mailboxes.json`. Omit it to use the
+  legacy `SMTP_*` env variables (single mailbox).
+- `task.body` — plain-text body. With `html` / `html_file` the mail is sent as
+  `multipart/alternative` (plain text + HTML). If `body` is omitted, plain text is derived
+  from the HTML automatically.
+- `attachments` — any number of files. Each item is either a path string or an object with
+  `path` (+ optional `filename` / `description`). MIME type is guessed from the extension
+  (`pdf`, images, `json`, `csv`, `zip`, text, …).
 - `"smtp": {}` — credentials come from the environment variables (Phase 1).
 - `batch_folder` must equal the session folder name.
 - Only `task` and `attachments` change between recipients in batch mode.
@@ -276,6 +321,28 @@ Every `send_papers.py` invocation appends one line to the shared
 
 ---
 
+## Phase 4 — Reading the Inbox (IMAP, `inbox.py`)
+
+`inbox.py` lives beside `send_papers.py`. It uses the same `mailboxes.json` registry
+(`imap_host` / `imap_port` per account) and the account's `user_env` / `pass_env`.
+
+```bash
+python inbox.py list      --account work --days 7 --limit 15   # recent mail (● = unread)
+python inbox.py list      --account work --unread              # unread only
+python inbox.py unread    --account work                       # unread count
+python inbox.py show      <uid> --account work                 # read body (text; HTML stripped)
+python inbox.py search    <keyword> --account work             # subject/from in latest 200
+python inbox.py mailboxes --account work                       # list folders
+python inbox.py mark      <uid> --read --account work          # only on explicit request
+python inbox.py move      <uid> <folder> --account work        # only on explicit request
+```
+
+- **Read-only by default** — `list / unread / show / search / mailboxes` never change anything.
+- `mark` / `move` are only used when the user explicitly asks; deleting means moving to Trash.
+- Auth codes are never printed; mail bodies are used for the current task only.
+
+---
+
 ## Quality Rules
 
 - Sessions live in `<email-home>/sessions/YYYYMMDDHHMM/` (e.g., `202608081430`).
@@ -294,27 +361,29 @@ Every `send_papers.py` invocation appends one line to the shared
 
 ## Appendix A — `send_papers.py`
 
-Place in the root of the shared email home. This is the only script needed —
-no separate batch or zip scripts.
+Place in the root of the shared email home (together with `mail_accounts.py` and `inbox.py`).
 
 ```python
 """
-send_papers.py -- Email Sender (shared email home)
-==================================================
-Reads one session's configs.json (sessions/<YYYYMMDDHHMM>/configs.json),
+send_papers.py -- Email Sender（共享发信库版）
+================================================
+Reads one session's configs.json (sessions\\<YYYYMMDDHHMM>\\configs.json),
 resolves attachments, sends the email via SMTP, appends one line to the
 shared send log, and auto-registers unknown recipients in the contact book.
 
-Shared email home (single source of truth):
+Shared store (single source of truth on this machine):
     <email-home>/
         contacts.json / contacts.md / add_contact.py / contact_lookup.py
-        log.txt                          # append-only send log
-        sessions/<YYYYMMDDHHMM>/         # one folder per task (materials + configs.json)
+        log.txt                          # 发信记录（append-only）
+        sessions\\<YYYYMMDDHHMM>\\        # 每次发信的 session（材料 + configs.json）
 
 Attachment paths: absolute paths are used as-is; relative paths are
 resolved against the directory that holds configs.json (the session folder).
-SMTP credentials: env vars first (SMTP_SERVER / SMTP_PORT /
-SMTP_SENDER_EMAIL / SMTP_AUTH_CODE), falling back to the config's smtp block.
+SMTP credentials: config["sender_account"] picks a mailbox from
+dev\\secrets\\mailboxes.json (default 163); without it, env vars SMTP_* win
+over the config's smtp block.
+Body: task["body"] plain text, and/or task["html"] / task["html_file"] for rich text
+(multipart/alternative). Attachments: list of path strings or {"path","filename"}.
 
 Usage:
     python send_papers.py sessions/<YYYYMMDDHHMM>/configs.json
@@ -325,7 +394,9 @@ Exit codes:
 """
 
 import json
+import mimetypes
 import os
+import re
 import sys
 import smtplib
 from datetime import datetime
@@ -334,10 +405,15 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+DEFAULT_SHARED_DIR = os.path.join(os.path.expanduser("~"), "email-home")
+
 
 def shared_dir():
-    """Shared email home: $EMAIL_HOME if set, else this script's directory."""
-    return os.environ.get("EMAIL_HOME") or os.path.dirname(os.path.abspath(__file__))
+    """Shared email store: env override -> fixed path -> this script's directory."""
+    d = os.environ.get("EMAIL_SHARED_DIR") or DEFAULT_SHARED_DIR
+    if os.path.isdir(d):
+        return d
+    return os.path.dirname(os.path.abspath(__file__))
 
 
 def load_config(config_path):
@@ -349,8 +425,32 @@ def load_config(config_path):
         return json.load(f)
 
 
+def _mail_accounts():
+    d = shared_dir()
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import mail_accounts
+    return mail_accounts
+
+
 def resolve_smtp(config):
-    """SMTP settings: environment variables win over the config's smtp block."""
+    """SMTP settings.
+
+    config["sender_account"] names a mailbox in dev\\secrets\\mailboxes.json (163 / qq / ...).
+    Without it, legacy behaviour: SMTP_* env vars win over the config's smtp block.
+    """
+    acct = str(config.get("sender_account") or config.get("account") or "").strip().lower()
+    if acct:
+        try:
+            a = _mail_accounts().resolve(acct, "smtp")
+        except KeyError as e:
+            print("[ERROR]", e)
+            sys.exit(1)
+        if not (a["user"] and a["password"]):
+            print(f"[ERROR] mailbox {acct}: missing credentials env (run dev\\secrets\\set-env.ps1)")
+            sys.exit(1)
+        return {"server": a["host"], "port": a["port"],
+                "sender_email": a["user"], "auth_code": a["password"]}
     cfg = config.get("smtp") or {}
     return {
         "server": os.environ.get("SMTP_SERVER") or cfg.get("server", ""),
@@ -386,46 +486,79 @@ def resolve_path(base_dir, path):
 
 
 def attach_file(msg, file_path, filename=None):
-    """Attach a single file. Returns True on success."""
+    """Attach a single file (MIME type guessed from the extension). Returns True on success."""
     if not os.path.exists(file_path):
         print(f"  WARNING: file not found, skipping: {file_path}")
         return False
+    name = filename or os.path.basename(file_path)
+    ctype, _ = mimetypes.guess_type(name)
+    maintype, subtype = ctype.split("/", 1) if ctype and "/" in ctype else ("application", "octet-stream")
     with open(file_path, "rb") as f:
-        part = MIMEBase("application", "octet-stream")
+        part = MIMEBase(maintype, subtype)
         part.set_payload(f.read())
         encoders.encode_base64(part)
-        part.add_header(
-            "Content-Disposition", "attachment",
-            filename=filename or os.path.basename(file_path)
-        )
+        part.add_header("Content-Disposition", "attachment", filename=name)
         msg.attach(part)
     size_mb = os.path.getsize(file_path) / (1024.0 * 1024.0)
-    print(f"        Attached: {os.path.basename(file_path)} "
-          f"({size_mb:.1f} MB)")
+    print(f"        Attached: {name} ({size_mb:.1f} MB, {maintype}/{subtype})")
     return True
+
+
+def _load_html(task, base_dir):
+    html = task.get("html")
+    hf = task.get("html_file")
+    if html:
+        return html
+    if hf:
+        p = hf if os.path.isabs(hf) else os.path.join(base_dir, hf)
+        if os.path.isfile(p):
+            with open(p, encoding="utf-8", errors="replace") as f:
+                return f.read()
+        print(f"  WARNING: html_file not found: {p}")
+    return None
+
+
+def _html_to_text(html):
+    s = re.sub(r"<(style|script)\b[\s\S]*?</\1>", " ", html, flags=re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def send_email(config, base_dir):
     """Send one email based on config. Returns (success, message)."""
     smtp_cfg = resolve_smtp(config)
     task = config["task"]
-    attachments = config.get("attachments", [])
+    attachments = config.get("attachments", []) or []
+    plain = task.get("body", "") or ""
+    html = _load_html(task, base_dir)
 
     msg = MIMEMultipart()
     msg["From"] = smtp_cfg["sender_email"]
     msg["To"] = task["receiver_email"]
     msg["Subject"] = task["subject"]
-    msg.attach(MIMEText(task["body"], "plain", "utf-8"))
+    if html:
+        if not plain:
+            plain = _html_to_text(html)
+        alt = MIMEMultipart("alternative")
+        alt.attach(MIMEText(plain, "plain", "utf-8"))
+        alt.attach(MIMEText(html, "html", "utf-8"))
+        msg.attach(alt)
+    else:
+        msg.attach(MIMEText(plain, "plain", "utf-8"))
 
     print(f"[EMAIL] From: {smtp_cfg['sender_email']}")
     print(f"[EMAIL] To: {task['receiver_email']}")
-    print(f"[EMAIL] Subject: {task['subject']}")
+    print(f"[EMAIL] Subject: {task['subject']}" + ("  (HTML body)" if html else ""))
 
     attached_count = 0
     total_size = 0
     for item in attachments:
-        fpath = resolve_path(base_dir, item["path"])
-        if attach_file(msg, fpath):
+        if isinstance(item, str):
+            fpath, fname = resolve_path(base_dir, item), None
+        else:
+            fpath = resolve_path(base_dir, item["path"])
+            fname = item.get("filename") or item.get("name")
+        if attach_file(msg, fpath, fname):
             attached_count += 1
             total_size += os.path.getsize(fpath)
 
@@ -491,8 +624,6 @@ def main():
 if __name__ == "__main__":
     main()
 ```
-
----
 
 ## Appendix B — `contact_lookup.py`
 
@@ -635,4 +766,98 @@ def main():
 
 if __name__ == '__main__':
     main()
+```
+
+
+## Appendix D — `mail_accounts.py`
+
+Multi-mailbox registry helper used by `send_papers.py`, `inbox.py` and notify scripts. Place beside `send_papers.py`; the registry path is `MAIL_REGISTRY` (env) or `mailboxes.json` in the same directory.
+
+```python
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""多邮箱账号注册表。
+
+账号配置在 mailboxes.json（MAIL_REGISTRY 环境变量指定，或与 mail_accounts.py 同目录；只写环境变量名，不写密码 / 授权码）：
+{
+  "default": "163",
+  "accounts": {
+    "163": {"address": "...", "smtp_host": "smtp.163.com", "smtp_port": 465,
+            "imap_host": "imap.163.com", "imap_port": 993,
+            "user_env": "SMTP_SENDER_EMAIL", "pass_env": "SMTP_AUTH_CODE"},
+    "qq":  {...}
+  }
+}
+新增邮箱：在 mailboxes.json 加一条，把账号与授权码写进 dev\\secrets 的 env 文件，跑 set-env.ps1。
+
+python mail_accounts.py            # 列出已配置的邮箱（只显示地址与主机，不显示授权码）
+"""
+import json
+import os
+import sys
+
+REGISTRY = os.environ.get("MAIL_REGISTRY") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "mailboxes.json")
+SECRETS = os.path.dirname(REGISTRY)
+
+_LEGACY = {
+    "163": {"address": "", "smtp_host": "smtp.163.com", "smtp_port": 465,
+            "imap_host": "imap.163.com", "imap_port": 993,
+            "user_env": "SMTP_SENDER_EMAIL", "pass_env": "SMTP_AUTH_CODE"},
+    "qq": {"address": "me@qq.example", "smtp_host": "smtp.qq.com", "smtp_port": 465,
+           "imap_host": "imap.qq.com", "imap_port": 993,
+           "user_env": "QQ_EMAIL_ACCOUNT", "pass_env": "QQ_EMAIL_AUTH_CODE"},
+}
+
+
+def load():
+    try:
+        with open(REGISTRY, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and d.get("accounts"):
+            return d
+    except OSError:
+        pass
+    return {"default": "163", "accounts": dict(_LEGACY)}
+
+
+def names():
+    return list(load().get("accounts", {}).keys())
+
+
+def resolve(name=None, kind="smtp"):
+    """Return {name, host, port, user, password, address} for an account.
+
+    kind: "smtp" or "imap". Credentials are read from the env vars named in the
+    registry (never stored in the registry itself).
+    """
+    reg = load()
+    accts = reg.get("accounts", {})
+    name = str(name or reg.get("default") or "163").strip().lower()
+    if name not in accts:
+        raise KeyError(f"unknown mailbox account: {name} (known: {', '.join(accts)})")
+    e = accts[name]
+    user = os.environ.get(e.get("user_env", ""), "") or e.get("address", "")
+    pwd = os.environ.get(e.get("pass_env", ""), "")
+    if not pwd and name == "163":
+        try:
+            with open(os.path.join(SECRETS, "smtp.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            s = d.get("smtp", d)
+            user = user or s.get("sender_email", "")
+            pwd = pwd or s.get("auth_code", "")
+        except OSError:
+            pass
+    if kind == "smtp":
+        host, port = e.get("smtp_host", ""), int(e.get("smtp_port", 465))
+    else:
+        host, port = e.get("imap_host", ""), int(e.get("imap_port", 993))
+    return {"name": name, "host": host, "port": port, "user": user,
+            "password": pwd, "address": e.get("address", "") or user}
+
+
+if __name__ == "__main__":
+    for n in names():
+        a = resolve(n)
+        ok = "ok" if (a["user"] and a["password"]) else "MISSING CREDENTIALS"
+        print(f"{n:6} {a['address']:26} smtp={a['host']}:{a['port']} imap={resolve(n,'imap')['host']}:{resolve(n,'imap')['port']}  [{ok}]")
 ```
